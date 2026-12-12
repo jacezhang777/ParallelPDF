@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' file: https://documents.parallel-reader.local; object-src 'none'; base-uri 'none'">
+  <title>{{APP_NAME}}</title>
+  <link rel="icon" href="ParallelPDF.ico" type="image/x-icon">
+  <link rel="stylesheet" href="node_modules/pdfjs-dist/web/pdf_viewer.css">
+  <link rel="stylesheet" href="src/style.css">
+  <script type="module" src="src/app.mjs"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img class="brand-icon" src="ParallelPDF.ico" alt="">
+      <h1>{{APP_NAME}}</h1>
+    </div>
+    <div class="global-actions">
+      <button id="reset-split" title="将左右阅读区恢复为各占 50%">恢复双栏左右等宽</button>
+      <button id="restore" title="重新打开上次阅读的文件">↶ 恢复上次阅读</button>
+      <button id="help" class="icon-button" aria-label="双栏阅读帮助" title="双栏阅读帮助" aria-haspopup="dialog" aria-controls="help-dialog">?</button>
+      <button id="about" type="button" aria-haspopup="dialog" aria-controls="about-dialog">关于</button>
+    </div>
+  </header>
+  <section class="sync-bar" aria-label="同步滚动控制">
+    <label class="switch-label"><input id="sync" type="checkbox" checked><span class="switch" aria-hidden="true"></span><strong>同步滚动</strong><span id="sync-state" class="muted">已开启</span></label>
+    <span class="bar-divider"></span>
+    <label class="mode-label">联动方式 <select id="mode"><option value="progress">整本进度</option><option value="anchors">校准对应位置</option></select></label>
+    <button id="calibrate" title="先关闭同步，找到两侧对应段落，再点击此按钮">⌖ 设为对应位置</button>
+    <button id="anchors-button" class="quiet">校准点 <span id="anchor-count" class="count">0</span></button>
+    <span id="sync-hint" class="sync-hint"></span>
+  </section>
+  <section id="selection-tools" class="annotation-toolbar" role="toolbar" aria-label="标注工具">
+    <strong>标注</strong><label>颜色 <select id="toolbar-annotation-color" aria-label="新标注颜色"><option value="yellow">黄色</option><option value="green">绿色</option><option value="blue">蓝色</option><option value="pink">粉色</option></select></label>
+    <button id="selection-highlight" title="为选区添加高亮" disabled>高亮</button><button id="selection-note" disabled>批注</button>
+    <button id="annotation-save" type="button" aria-label="保存所有 PDF 的书签和标注更改" aria-keyshortcuts="Control+S" title="保存所有 PDF 的书签和标注更改（Ctrl+S）" disabled>保存</button>
+    <button id="annotation-manage-all">全部标注管理</button>
+    <span id="annotation-unsaved" role="status" aria-live="polite"></span>
+  </section>
+  <div class="reading-layout">
+  <main id="workspace" class="workspace">
+    <section id="left" class="pane active" aria-label="左栏阅读区"></section>
+    <div id="splitter" role="separator" aria-label="调整左右栏宽度" title="拖动调整栏宽，双击恢复左右等宽" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"><span></span></div>
+    <section id="right" class="pane" aria-label="右栏阅读区"></section>
+  </main>
+  <aside id="annotations-panel" hidden aria-labelledby="annotations-heading">
+    <div class="dialog-head"><h2 id="annotations-heading">全部标注管理</h2><button id="annotations-close" class="icon-button" aria-label="关闭标注侧栏">×</button></div>
+    <p id="annotations-document" class="muted"></p>
+    <section id="annotations-list-panel">
+      <div class="annotation-filters"><input id="annotation-search" type="search" placeholder="搜索摘录、批注或文件名" aria-label="搜索全部标注"><select id="annotation-document-filter" aria-label="按文档筛选"><option value="all">全部文档</option></select><select id="annotation-color-filter" aria-label="按颜色筛选"><option value="all">全部颜色</option><option value="yellow">黄色</option><option value="green">绿色</option><option value="blue">蓝色</option><option value="pink">粉色</option></select></div>
+      <div class="annotation-bulk"><label><input id="annotation-select-all" type="checkbox">全选当前结果</label><button id="annotation-delete-selected" class="danger" disabled>删除所选</button><button id="annotation-refresh" title="重新读取已打开的 PDF 和批注">刷新</button></div>
+      <div id="annotation-delete-confirm" hidden><p id="annotation-delete-message"></p><button id="annotation-bulk-confirm" class="danger">确认删除</button><button id="annotation-bulk-cancel">取消</button></div>
+      <p id="annotation-summary" class="muted"></p><div id="annotation-list"></div>
+    </section>
+    <form id="annotation-editor" hidden>
+      <blockquote id="annotation-quote"></blockquote>
+      <label class="annotation-color-label">标注颜色 <select id="annotation-color"><option value="yellow">黄色</option><option value="green">绿色</option><option value="blue">蓝色</option><option value="pink">粉色</option></select></label>
+      <label for="annotation-note">批注内容（可选）</label><textarea id="annotation-note" rows="5" placeholder="输入批注…"></textarea>
+      <div class="dialog-actions"><button id="annotation-cancel" type="button">取消</button><button class="primary" type="submit">完成</button></div>
+    </form>
+    <p class="muted">点击顶部「保存」，将标注更改写入原 PDF。</p>
+  </aside>
+  </div>
+  <footer class="app-footer"><span><i class="status-dot"></i><span id="status" role="status">准备就绪 · 文件仅在本机读取</span></span><span id="save-status">自动保存阅读进度</span></footer>
+  <dialog id="help-dialog" aria-labelledby="help-heading">
+    <div class="dialog-head">
+      <h2 id="help-heading">双栏阅读帮助</h2>
+      <button class="dialog-close icon-button" aria-label="关闭帮助">×</button>
+    </div>
+    <ol class="help-list">
+      <li><strong>在左右栏分别选择 PDF</strong><p>两侧可以独立缩放、翻页、搜索，并选择与复制 PDF 中的文字。</p></li>
+      <li><strong>开启同步滚动</strong><p>在任一侧滚动，另一侧按文档的相对进度跟随。点击或滚动任一侧即可接管控制。</p></li>
+      <li><strong>排版不同？添加对应位置</strong><p>关闭同步，分别把对应段落移到阅读区顶部，点击「设为对应位置」。可以在多个章节添加校准点，系统会在各点之间按比例联动。校准不进行文字识别或语义匹配。</p></li>
+      <li><strong>下次接着读</strong><p>文件路径、位置、缩放和校准点会自动保存在本机。每次启动先显示空白双栏，点击右上角「恢复上次阅读」后再继续。直接关闭空白窗口不会覆盖已有记录。移动或删除文件后需要重新打开。</p></li>
+      <li><strong>PDF 书签</strong><p>点击阅读栏的「书签」可查看和跳转到 PDF 内的章节。在当前位置可以添加顶层书签或子书签，也可重命名、删除已有书签。删除父书签会同时删除其子书签。</p></li>
+      <li><strong>高亮与批注</strong><p>选中正文后点击「高亮」，或点击「批注」输入文字，再点「完成」。「全部标注管理」可搜索、定位、编辑或删除两栏中的批注。</p></li>
+      <li><strong>保存到 PDF</strong><p>点击「保存」会把两栏待保存的书签和标注写入各自的原 PDF。退出时，如有未保存的修改，可选择保存、不保存或取消退出。</p></li>
+    </ol>
+    <div class="shortcut-list"><span><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开当前栏</span><span><kbd>Ctrl</kbd> + <kbd>F</kbd> 当前栏搜索</span><span><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存书签和标注</span><span><kbd>Alt</kbd> + <kbd>S</kbd> 同步开关</span><span><kbd>Page ↑ / ↓</kbd> 滚动当前栏</span></div>
+    <p class="muted">扫描版支持阅读；文字选择、搜索需要 PDF 自带文本层，不含 OCR 或自动翻译。</p>
+  </dialog>
+  <dialog id="unsaved-dialog" aria-labelledby="unsaved-heading" aria-describedby="unsaved-files">
+    <form method="dialog">
+      <div class="dialog-head"><h2 id="unsaved-heading">要保存对 PDF 的更改吗？</h2></div>
+      <p id="unsaved-files"></p>
+      <div class="dialog-actions"><button id="unsaved-cancel" value="cancel" type="submit" autofocus>取消</button><button id="unsaved-discard" value="discard" type="submit">不保存</button><button id="unsaved-save" value="save" type="submit" class="primary">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="about-dialog" aria-labelledby="about-heading">
+    <div class="dialog-head"><h2 id="about-heading">关于</h2><button class="dialog-close icon-button" aria-label="关闭关于">×</button></div>
+    <p class="tagline">{{APP_TAGLINE}}</p>
+    <dl class="about-details">
+      <dt>软件名称</dt><dd class="about-name">{{APP_NAME}}</dd>
+      <dt>版本</dt><dd class="about-version">v{{APP_VERSION}}</dd>
+      <dt>构建日期</dt><dd><time class="about-date" datetime="{{BUILD_DATE}}">{{BUILD_DATE}}</time></dd>
+    </dl>
+  </dialog>
+  <dialog id="anchors-dialog"><div class="dialog-head"><h2>对应位置校准点</h2><button class="dialog-close icon-button" aria-label="关闭校准点">×</button></div><p class="muted">每个校准点记录左右两份文档中的对应位置。</p><div id="anchor-list"></div><button id="clear-anchors" class="danger">清除全部校准点</button></dialog>
+  <dialog id="password-dialog"><form method="dialog"><div class="dialog-head"><h2>此 PDF 需要密码</h2></div><p id="password-hint" class="muted">请输入文档打开密码，密码不会被保存。</p><input id="password-input" type="password" autocomplete="off" aria-label="PDF 密码" required><div class="dialog-actions"><button value="cancel" formnovalidate>取消</button><button value="ok" class="primary">打开文档</button></div></form></dialog>
+  <dialog id="bookmarks-dialog" aria-labelledby="bookmarks-heading">
+    <div class="dialog-head"><h2 id="bookmarks-heading">书签</h2><button class="dialog-close icon-button" aria-label="关闭书签">×</button></div>
+    <p id="bookmarks-document" class="muted"></p>
+    <div id="bookmark-parent-choice" hidden><span></span> <button id="bookmark-root" type="button">改为顶层书签</button></div>
+    <form id="bookmark-add-form"><input id="bookmark-title" type="text" aria-label="新书签名称" placeholder="为当前位置命名"><button type="submit">添加当前位置</button></form>
+    <div id="outline-list" aria-label="PDF 书签目录"></div>
+    <div id="bookmark-confirmation" role="group" aria-labelledby="bookmark-delete-message" hidden>
+      <p id="bookmark-delete-message"></p><div class="dialog-actions"><button id="bookmark-delete-cancel" type="button">取消</button><button id="bookmark-delete-confirm" type="button" class="danger">确认删除</button></div>
+    </div>
+    <div class="bookmark-footer"><span id="bookmark-status" class="muted" role="status"></span><button id="bookmark-save" type="button" class="primary" title="保存两栏待修改的 PDF（Ctrl+S）" disabled>保存</button></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

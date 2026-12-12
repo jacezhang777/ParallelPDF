@@ -1,0 +1,15 @@
+{
+  "name": "parallelpdf",
+  "version": "1.0.0",
+  "description": "ParallelPDF - reading, in parallel. 平行阅读，由此开始。",
+  "author": "PDF Reader",
+  "license": "MIT",
+  "scripts": {
+    "start": "node scripts/run-webview.cjs",
+    "build:webview": "node scripts/build-webview.cjs",
+    "dist:webview": "node scripts/build-webview.cjs && node scripts/package-webview.cjs",
+    "pack": "node scripts/build-webview.cjs",
+    "dist": "npm run dist:webview"
+  },
+  "dependencies": { "pdfjs-dist": "6.5.438" }
+}
